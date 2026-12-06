@@ -354,6 +354,7 @@
 
   window.onNativeRemotePackagesResolved = function (resolvedMap) {
     if (!resolvedMap || typeof resolvedMap !== 'object') return;
+    var pkgResolvedNames = [];
     for (var fileName in resolvedMap) {
       if (!resolvedMap.hasOwnProperty(fileName)) continue;
       var realPkg = resolvedMap[fileName];
@@ -365,15 +366,13 @@
           break;
         }
       }
-      var el = cardPkgElements[fileName];
-      if (el) {
-        el.textContent = '📦 ' + realPkg;
-        el.title = 'Package chuẩn: ' + realPkg;
-      }
+      pkgResolvedNames.push(fileName);
     }
+    if (pkgResolvedNames.length > 0) requestAppIcons(pkgResolvedNames);
   };
 
-  window.onNativeApkParsed = function (fileName, pkgName) {
+  window.onNativeApkParsed = function (fileName, pkgName, verName, verCode, iconUri) {
+    if (fileName && iconUri && window.onNativeAppIcon) window.onNativeAppIcon(fileName, iconUri);
     if (!fileName || !pkgName) return;
     var obj = {};
     obj[fileName] = pkgName;
@@ -729,9 +728,96 @@
 
     // Ask Android Native Bridge to verify real AndroidManifest packages in background
     triggerNativeRemotePackageResolve(rawList);
+    applyTabVisibility();
+    requestAppIcons();
   }
 
-  /* ===== CARD ELEMENT (SOFT UI: TÊN • PACKAGE • DL • GIỜ & NGÀY CẬP NHẬT) ===== */
+  /* ===== APP ICONS (ICON THẬT TỪ APK / APP ĐÃ CÀI) ===== */
+  var iconMap = {};
+  var cardIconElements = {};
+
+  function authoritativePkg(fileName) {
+    if (!fileName) return '';
+    if (savedFilePkgMap && savedFilePkgMap[fileName] && savedFilePkgMap[fileName].indexOf('.') !== -1) {
+      return savedFilePkgMap[fileName];
+    }
+    return EXACT_FILE_PACKAGES[fileName.toLowerCase()] || '';
+  }
+
+  function requestAppIcons(onlyNames) {
+    if (!window.ChumNative || typeof window.ChumNative.resolveAppIconsAsync !== 'function') return;
+    var filter = null;
+    if (onlyNames && onlyNames.length) {
+      filter = {};
+      for (var n = 0; n < onlyNames.length; n++) filter[onlyNames[n]] = true;
+    }
+    var items = [];
+    for (var i = 0; i < allApps.length; i++) {
+      var a = allApps[i];
+      if (filter && !filter[a.name]) continue;
+      if (a.name.toLowerCase().slice(-4) !== '.apk') continue;
+      items.push({
+        name: a.name,
+        url: a.download_url,
+        size: a.size || 0,
+        updated_at: a.updated_at || a.created_at || '',
+        pkg: authoritativePkg(a.name)
+      });
+    }
+    if (items.length > 0) {
+      try { window.ChumNative.resolveAppIconsAsync(JSON.stringify(items)); } catch (e) { /* ignore */ }
+    }
+  }
+
+  function applyIconToElement(el, uri) {
+    if (!el || !uri) return;
+    if (el.getAttribute('data-icon') === uri) return;
+    el.setAttribute('data-icon', uri);
+    el.textContent = '';
+    el.style.background = '';
+    el.classList.add('app-card__icon--img');
+    var img = document.createElement('img');
+    img.className = 'app-card__img';
+    img.alt = '';
+    img.src = uri;
+    el.appendChild(img);
+  }
+
+  window.onNativeAppIcon = function (fileName, uri) {
+    if (!fileName || !uri) return;
+    iconMap[fileName] = uri;
+    for (var i = 0; i < allApps.length; i++) {
+      if (allApps[i].name === fileName) {
+        allApps[i].iconUri = uri;
+        break;
+      }
+    }
+    applyIconToElement(cardIconElements[fileName], uri);
+    if (activeDownloadFileName === fileName && typeof refreshBannerBadge === 'function') {
+      refreshBannerBadge();
+    }
+  };
+
+  /* ===== DATE BADGE (GIỜ MÀU ĐỎ • NGÀY MÀU XANH) ===== */
+  function fillDateNode(el, timeStr, dateStr) {
+    el.textContent = '';
+    el.appendChild(document.createTextNode('🕒 '));
+    var t = document.createElement('span');
+    t.className = 'badge-date__time';
+    t.textContent = timeStr;
+    el.appendChild(t);
+    el.appendChild(document.createTextNode(' • '));
+    var d = document.createElement('span');
+    d.className = 'badge-date__date';
+    d.textContent = dateStr;
+    el.appendChild(d);
+  }
+
+  function dateHtml(timeStr, dateStr) {
+    return '🕒 <b class="badge-date__time">' + timeStr + '</b> • <b class="badge-date__date">' + dateStr + '</b>';
+  }
+
+  /* ===== CARD ELEMENT (SOFT UI: ICON THẬT • TÊN • DUNG LƯỢNG • GIỜ ĐỎ & NGÀY XANH) ===== */
   function createCardElement(app, index) {
     var card = document.createElement('div');
     card.className = 'app-card focusable';
@@ -740,12 +826,15 @@
     card.setAttribute('data-nav-group', 'cards');
     card.setAttribute('data-index', index);
     card.setAttribute('data-filename', app.name);
-    card.setAttribute('aria-label', app.cleanName + ', ' + app.packageName + ', ' + app.sizeFormatted + ', ' + app.dateFormatted);
+    card.setAttribute('aria-label', app.cleanName + ', ' + app.sizeFormatted + ', ' + app.dateFormatted);
 
     var icon = document.createElement('div');
     icon.className = 'app-card__icon' + (app.iconData.isEmoji ? ' app-card__icon--emoji' : '');
     icon.style.background = app.iconData.bg;
     icon.textContent = app.iconData.text;
+    cardIconElements[app.name] = icon;
+    var knownIcon = app.iconUri || iconMap[app.name];
+    if (knownIcon) applyIconToElement(icon, knownIcon);
 
     var info = document.createElement('div');
     info.className = 'app-card__info';
@@ -755,12 +844,6 @@
     name.textContent = app.cleanName;
     name.title = app.name;
 
-    var pkgEl = document.createElement('div');
-    pkgEl.className = 'app-card__pkg';
-    pkgEl.textContent = '📦 ' + app.packageName;
-    pkgEl.title = 'Package: ' + app.packageName;
-    cardPkgElements[app.name] = pkgEl;
-
     var meta = document.createElement('div');
     meta.className = 'app-card__meta';
 
@@ -769,23 +852,14 @@
     bSize.textContent = '💾 ' + app.sizeFormatted;
     meta.appendChild(bSize);
 
-    if (app.dateFormatted) {
+    if (app.timeStr && app.dateStr) {
       var bDate = document.createElement('span');
       bDate.className = 'badge-date';
-      if (app.timeStr && app.dateStr) {
-        var tSpan = document.createElement('span');
-        tSpan.className = 'badge-date__time';
-        tSpan.textContent = '🕒 ' + app.timeStr;
-        bDate.appendChild(tSpan);
-        bDate.appendChild(document.createTextNode(' • ' + app.dateStr));
-      } else {
-        bDate.textContent = '🕒 ' + app.dateFormatted;
-      }
+      fillDateNode(bDate, app.timeStr, app.dateStr);
       meta.appendChild(bDate);
     }
 
     info.appendChild(name);
-    info.appendChild(pkgEl);
     info.appendChild(meta);
 
     card.appendChild(icon);
@@ -798,7 +872,6 @@
 
     return card;
   }
-
   function renderCards() {
     dom.cardsGrid.innerHTML = '';
     cardPkgElements = {};
@@ -821,61 +894,84 @@
     rebuildFocusables();
   }
 
-  /* ===== 1-CLICK NATIVE IN-APP DOWNLOAD & INSTALL ===== */
+  /* ===== BANNER TẢI (ICON APP THẬT, SOFT UI) — CÀI ĐẶT CHẠY ẨN ===== */
   var webDlHideTimer = null;
+  var bannerFallbackEmoji = '⬇️';
 
-  function findAppDateLabel(fileName) {
-    if (fileName) {
-      var lower = fileName.toLowerCase();
-      for (var i = 0; i < allApps.length; i++) {
-        if (allApps[i].name === fileName || allApps[i].name.toLowerCase() === lower) {
-          return allApps[i].dateFormatted || '';
-        }
-      }
+  function findAppByFile(fileName) {
+    if (!fileName) return null;
+    var lower = fileName.toLowerCase();
+    for (var i = 0; i < allApps.length; i++) {
+      if (allApps[i].name === fileName || allApps[i].name.toLowerCase() === lower) return allApps[i];
     }
-    return activeDownloadDateFormatted || '';
+    return null;
   }
 
-  function setDownloadBannerState(badge, title, pctText, statsText, pctWidth, timeLabel, showInstallBtn) {
+  function setBannerBadge(app, fallbackEmoji) {
+    var b = dom.dlBannerBadge;
+    if (!b) return;
+    var uri = app ? (app.iconUri || iconMap[app.name]) : '';
+    if (uri) {
+      if (b.getAttribute('data-icon') !== uri) {
+        b.textContent = '';
+        var img = document.createElement('img');
+        img.alt = '';
+        img.src = uri;
+        b.appendChild(img);
+        b.setAttribute('data-icon', uri);
+      }
+      b.classList.add('has-img');
+    } else {
+      if (b.getAttribute('data-icon')) b.removeAttribute('data-icon');
+      b.classList.remove('has-img');
+      if (b.textContent !== fallbackEmoji) b.textContent = fallbackEmoji;
+    }
+  }
+
+  function refreshBannerBadge() {
+    setBannerBadge(findAppByFile(activeDownloadFileName), bannerFallbackEmoji);
+  }
+
+  function setBannerTime(app) {
+    var el = dom.dlBannerTime;
+    if (!el) return;
+    if (app && app.timeStr && app.dateStr) {
+      fillDateNode(el, app.timeStr, app.dateStr);
+      el.style.display = 'inline-block';
+    } else {
+      el.style.display = 'none';
+    }
+  }
+
+  function setDownloadBannerState(fallbackEmoji, title, pctText, statsText, pctWidth, app) {
     if (!dom.dlBanner) return;
+    bannerFallbackEmoji = fallbackEmoji;
     dom.dlBanner.style.display = 'block';
-    if (dom.dlBannerBadge) dom.dlBannerBadge.textContent = badge;
+    setBannerBadge(app, fallbackEmoji);
     if (dom.dlBannerTitle) dom.dlBannerTitle.textContent = title;
     if (dom.dlBannerPct) dom.dlBannerPct.textContent = pctText;
     if (dom.dlBannerStats) dom.dlBannerStats.textContent = statsText;
-    if (dom.dlBannerTime) {
-      if (timeLabel) {
-        dom.dlBannerTime.textContent = '🕒 ' + timeLabel;
-        dom.dlBannerTime.style.display = 'inline-block';
-      } else {
-        dom.dlBannerTime.style.display = 'none';
-      }
-    }
-    if (dom.btnDlInstall) {
-      dom.btnDlInstall.style.display = showInstallBtn ? 'inline-block' : 'none';
-    }
+    setBannerTime(app);
     if (dom.dlBannerFill) dom.dlBannerFill.style.width = pctWidth + '%';
+  }
+
+  function hideBannerLater(ms) {
+    if (webDlHideTimer) clearTimeout(webDlHideTimer);
+    webDlHideTimer = setTimeout(function () {
+      if (dom.dlBanner) dom.dlBanner.style.display = 'none';
+    }, ms);
   }
 
   function triggerDownload(app) {
     if (!app || !app.download_url) return;
 
     activeDownloadFileName = app.name;
-    activeDownloadDateFormatted = app.dateFormatted || '';
     if (webDlHideTimer) clearTimeout(webDlHideTimer);
 
     if (window.ChumNative && typeof window.ChumNative.downloadAndInstall === 'function') {
       try {
         if (dom.btnDlCancel) dom.btnDlCancel.textContent = '✕ Hủy';
-        setDownloadBannerState(
-          '⬇️',
-          app.cleanName,
-          '0%',
-          app.sizeFormatted + ' • Đang kết nối...',
-          0,
-          activeDownloadDateFormatted,
-          false
-        );
+        setDownloadBannerState('⬇️', app.cleanName, '0%', app.sizeFormatted + ' • Đang kết nối...', 0, app);
         window.ChumNative.downloadAndInstall(app.download_url, app.name, app.cleanName, true);
         return;
       } catch (e) { /* fallback */ }
@@ -888,12 +984,9 @@
       'Tải ngay',
       (app.sizeFormatted ? app.sizeFormatted + ' • ' : '') + 'Trình duyệt đang tải xuống...',
       100,
-      activeDownloadDateFormatted,
-      false
+      app
     );
-    webDlHideTimer = setTimeout(function () {
-      if (!window.ChumNative && dom.dlBanner) dom.dlBanner.style.display = 'none';
-    }, 6000);
+    hideBannerLater(6000);
 
     try {
       var a = document.createElement('a');
@@ -918,8 +1011,8 @@
   window.onNativeDownloadProgress = function (fileName, progress, downloadedBytes, totalBytes, speedBps, status) {
     if (!dom.dlBanner) return;
     var pct = Math.min(100, Math.max(0, Number(progress) || 0));
-    var appTitle = cleanAppName(fileName);
-    var dateLbl = findAppDateLabel(fileName);
+    var app = findAppByFile(fileName) || { name: fileName, cleanName: cleanAppName(fileName) };
+    var appTitle = app.cleanName || cleanAppName(fileName);
     if (fileName) activeDownloadFileName = fileName;
 
     if (status === 'cancelled') {
@@ -933,42 +1026,25 @@
     }
     if (status === 'need_permission') {
       if (dom.btnDlCancel) dom.btnDlCancel.textContent = '✕ Đóng';
-      setDownloadBannerState(
-        '⚠️',
-        'Cấp quyền cài đặt: ' + appTitle,
-        '100%',
-        'Bật Cho phép nguồn không xác định rồi bấm Cài đặt',
-        100,
-        dateLbl,
-        true
-      );
+      setDownloadBannerState('⚠️', appTitle, '100%', 'Hãy bật "Cho phép từ nguồn này" rồi nhấn Back để cài', 100, app);
+      hideBannerLater(15000);
+      refreshDownloadedTab(false);
       return;
     }
     if (status === 'completed') {
       if (dom.btnDlCancel) dom.btnDlCancel.textContent = '✕ Đóng';
-      setDownloadBannerState(
-        '⚡',
-        'Đang mở bảng Cài đặt: ' + appTitle,
-        '100%',
-        'Tải xong • Bấm "⚡ Cài đặt" nếu hộp thoại chưa hiện',
-        100,
-        dateLbl,
-        true
-      );
-      if (webDlHideTimer) clearTimeout(webDlHideTimer);
-      webDlHideTimer = setTimeout(function () {
-        if (dom.dlBanner) dom.dlBanner.style.display = 'none';
-      }, 10000);
-      showToast('⚡ Đang mở bảng cài đặt: ' + appTitle);
+      setDownloadBannerState('✅', appTitle, '100%', 'Tải xong', 100, app);
+      hideBannerLater(1500);
+      refreshDownloadedTab(false);
       return;
     }
     if (status === 'extracting_xapk') {
-      setDownloadBannerState('📦', 'Đang giải nén: ' + appTitle, '100%', 'Đang chuẩn bị cài đặt gói XAPK...', 100, dateLbl, false);
+      setDownloadBannerState('📦', appTitle, '100%', 'Đang chuẩn bị gói cài đặt...', 100, app);
       return;
     }
     if (status === 'connecting') {
       if (dom.btnDlCancel) dom.btnDlCancel.textContent = '✕ Hủy';
-      setDownloadBannerState('🔗', 'Đang kết nối: ' + appTitle, '0%', 'Đang chuẩn bị tải...', 2, dateLbl, false);
+      setDownloadBannerState('⬇️', appTitle, '0%', 'Đang kết nối...', 2, app);
       return;
     }
 
@@ -976,33 +1052,229 @@
     var sizeText = (totalBytes > 0)
       ? (formatBytes(downloadedBytes) + ' / ' + formatBytes(totalBytes))
       : formatBytes(downloadedBytes);
-    setDownloadBannerState('⬇️', appTitle, pct + '%', formatSpeed(speedBps) + (sizeText ? ' • ' + sizeText : ''), pct, dateLbl, false);
+    setDownloadBannerState('⬇️', appTitle, pct + '%', formatSpeed(speedBps) + (sizeText ? ' • ' + sizeText : ''), pct, app);
   };
 
   window.onNativePackageChanged = function (pkgName, action) {
     if (action === 'ADDED' || action === 'REPLACED') {
       if (webDlHideTimer) clearTimeout(webDlHideTimer);
       if (dom.dlBanner) dom.dlBanner.style.display = 'none';
-      showToast('✅ Đã cài đặt xong & tự dọn sạch file APK!');
+      showToast('✅ Đã cài xong');
+      refreshDownloadedTab(false);
     }
-  };
-
-  window.onNativeDownloadComplete = function (fileName) {
-    var appTitle = cleanAppName(fileName);
-    setDownloadBannerState('⚡', 'Mở cài đặt: ' + appTitle, '100%', 'Hoàn tất • Sẵn sàng', 100);
-    setTimeout(function () {
-      if (dom.dlBanner) dom.dlBanner.style.display = 'none';
-    }, 3500);
-    showToast('⚡ Mở cài đặt: ' + appTitle);
   };
 
   window.onNativeDownloadFailed = function (fileName, errorMsg) {
-    if (dom.dlBanner) {
-      dom.dlBanner.style.display = 'none';
-    }
+    if (dom.dlBanner) dom.dlBanner.style.display = 'none';
     showToast('❌ Tải thất bại: ' + errorMsg);
   };
 
+  /* ===== TAB "ĐÃ TẢI" (XÓA APK HOẶC CÀI KHI CẦN — TỰ XÓA SAU 24 GIỜ) ===== */
+  var currentTab = 'store';
+  var downloadedFiles = [];
+  var tabEls = {
+    nav: document.getElementById('tabs'),
+    store: document.getElementById('tab-store'),
+    downloaded: document.getElementById('tab-downloaded'),
+    count: document.getElementById('tab-dl-count'),
+    clearAll: document.getElementById('btn-dl-clear-all'),
+    view: document.getElementById('downloaded-view'),
+    list: document.getElementById('dl-list'),
+    empty: document.getElementById('dl-empty')
+  };
+
+  function isNativeApp() {
+    return !!(window.ChumNative && typeof window.ChumNative.getDownloadedFilesJson === 'function');
+  }
+
+  function updateTabCount() {
+    if (!tabEls.count) return;
+    var n = downloadedFiles.length;
+    tabEls.count.textContent = n;
+    tabEls.count.style.display = n > 0 ? 'inline-flex' : 'none';
+  }
+
+  function applyTabVisibility() {
+    if (!tabEls.view) return;
+    var onDl = (currentTab === 'downloaded');
+    tabEls.view.style.display = onDl ? '' : 'none';
+    if (onDl) {
+      if (dom.skeleton) dom.skeleton.style.display = 'none';
+      if (dom.cardsGrid) dom.cardsGrid.style.display = 'none';
+      if (dom.emptyState) dom.emptyState.style.display = 'none';
+      if (dom.errorState) dom.errorState.style.display = 'none';
+    }
+    if (tabEls.store) tabEls.store.classList.toggle('tab-btn--active', !onDl);
+    if (tabEls.downloaded) tabEls.downloaded.classList.toggle('tab-btn--active', onDl);
+    if (tabEls.clearAll) tabEls.clearAll.style.display = (onDl && downloadedFiles.length > 0) ? '' : 'none';
+  }
+
+  function switchTab(tab) {
+    if (tab === 'downloaded' && !isNativeApp()) return;
+    currentTab = tab;
+    if (tab === 'downloaded') {
+      refreshDownloadedTab(true);
+    } else {
+      if (allApps.length > 0) {
+        if (dom.skeleton) dom.skeleton.style.display = 'none';
+        if (dom.cardsGrid) dom.cardsGrid.style.display = '';
+        if (dom.emptyState) dom.emptyState.style.display = 'none';
+        if (dom.errorState) dom.errorState.style.display = 'none';
+      } else if (isLoading) {
+        if (dom.skeleton) dom.skeleton.style.display = '';
+      } else {
+        fetchApps(false);
+      }
+    }
+    applyTabVisibility();
+    rebuildFocusables();
+    if (LAYOUT === 'tv') {
+      var target = (tab === 'downloaded') ? tabEls.downloaded : tabEls.store;
+      var idx = focusables.indexOf(target);
+      if (idx >= 0) setFocus(idx);
+    }
+  }
+
+  function formatRemaining(expiresAt) {
+    var ms = expiresAt - Date.now();
+    if (ms <= 60000) return 'Sắp tự xóa';
+    var h = Math.floor(ms / 3600000);
+    var m = Math.floor((ms % 3600000) / 60000);
+    return 'Tự xóa sau ' + (h > 0 ? (h + ' giờ ' + m + ' phút') : (m + ' phút'));
+  }
+
+  function createDownloadedItem(f) {
+    var title = (f.label && f.label !== f.pkg) ? f.label : cleanAppName(f.name);
+
+    var row = document.createElement('div');
+    row.className = 'dl-item';
+    row.setAttribute('role', 'listitem');
+
+    var main = document.createElement('div');
+    main.className = 'dl-item__main';
+
+    var icon = document.createElement('div');
+    icon.className = 'app-card__icon';
+    var gi = getAppIconData(f.name, title);
+    icon.style.background = gi.bg;
+    icon.textContent = gi.text;
+    var uri = f.icon || iconMap[f.name];
+    if (uri) applyIconToElement(icon, uri);
+
+    var info = document.createElement('div');
+    info.className = 'app-card__info';
+
+    var name = document.createElement('div');
+    name.className = 'app-card__name';
+    name.textContent = title;
+    name.title = f.name;
+    info.appendChild(name);
+
+    var meta = document.createElement('div');
+    meta.className = 'app-card__meta';
+
+    var bSize = document.createElement('span');
+    bSize.className = 'badge-size';
+    bSize.textContent = '💾 ' + formatBytes(f.size || 0);
+    meta.appendChild(bSize);
+
+    var parts = formatDateTimeParts(f.savedAt || 0);
+    if (parts.time) {
+      var bDate = document.createElement('span');
+      bDate.className = 'badge-date';
+      fillDateNode(bDate, parts.time, parts.date);
+      meta.appendChild(bDate);
+    }
+
+    var bExp = document.createElement('span');
+    bExp.className = 'badge-expire';
+    bExp.textContent = '⏳ ' + formatRemaining(f.expiresAt || 0);
+    meta.appendChild(bExp);
+    info.appendChild(meta);
+
+    main.appendChild(icon);
+    main.appendChild(info);
+
+    var actions = document.createElement('div');
+    actions.className = 'dl-item__actions';
+
+    var btnInstall = document.createElement('button');
+    btnInstall.className = 'dl-act dl-act--install focusable';
+    btnInstall.setAttribute('data-nav-group', 'dlitems');
+    btnInstall.textContent = '⚡ Cài';
+    btnInstall.addEventListener('click', function () {
+      if (window.ChumNative && typeof window.ChumNative.installDownloadedFile === 'function') {
+        window.ChumNative.installDownloadedFile(f.name, true);
+      }
+    });
+
+    var btnDelete = document.createElement('button');
+    btnDelete.className = 'dl-act dl-act--delete focusable';
+    btnDelete.setAttribute('data-nav-group', 'dlitems');
+    btnDelete.textContent = '🗑 Xóa';
+    btnDelete.addEventListener('click', function () {
+      try { window.ChumNative.deleteDownloadedFile(f.name); } catch (e) { /* ignore */ }
+      showToast('🗑 Đã xóa ' + title);
+      refreshDownloadedTab(true);
+    });
+
+    actions.appendChild(btnInstall);
+    actions.appendChild(btnDelete);
+    row.appendChild(main);
+    row.appendChild(actions);
+    return row;
+  }
+
+  function renderDownloaded() {
+    if (!tabEls.list) return;
+    tabEls.list.textContent = '';
+    var has = downloadedFiles.length > 0;
+    if (tabEls.empty) tabEls.empty.style.display = has ? 'none' : '';
+    if (tabEls.clearAll) tabEls.clearAll.style.display = (has && currentTab === 'downloaded') ? '' : 'none';
+    var frag = document.createDocumentFragment();
+    for (var i = 0; i < downloadedFiles.length; i++) {
+      frag.appendChild(createDownloadedItem(downloadedFiles[i]));
+    }
+    tabEls.list.appendChild(frag);
+    rebuildFocusables();
+  }
+
+  function refreshDownloadedTab(forceRender) {
+    if (!isNativeApp()) return;
+    try {
+      downloadedFiles = JSON.parse(window.ChumNative.getDownloadedFilesJson() || '[]') || [];
+    } catch (e) {
+      downloadedFiles = [];
+    }
+    updateTabCount();
+    if (currentTab === 'downloaded' || forceRender) renderDownloaded();
+    if (tabEls.clearAll) tabEls.clearAll.style.display = (currentTab === 'downloaded' && downloadedFiles.length > 0) ? '' : 'none';
+  }
+
+  function initTabs() {
+    if (!tabEls.nav) return;
+    if (!isNativeApp()) {
+      tabEls.nav.style.display = 'none';
+      return;
+    }
+    tabEls.nav.style.display = '';
+    if (tabEls.store) tabEls.store.addEventListener('click', function () { switchTab('store'); });
+    if (tabEls.downloaded) tabEls.downloaded.addEventListener('click', function () { switchTab('downloaded'); });
+    if (tabEls.clearAll) {
+      tabEls.clearAll.addEventListener('click', function () {
+        var n = 0;
+        try { n = window.ChumNative.deleteAllDownloadedFiles(); } catch (e) { /* ignore */ }
+        showToast('🗑 Đã xóa ' + n + ' file APK');
+        refreshDownloadedTab(true);
+      });
+    }
+    refreshDownloadedTab(false);
+    rebuildFocusables();
+  }
+
+  window.onNativeResume = function () {
+    refreshDownloadedTab(false);
+  };
   /* ===== SELF-UPDATE CHECK ===== */
   function checkSelfUpdate() {
     if (!selfUpdateApp || !dom.selfUpdateBanner) return;
@@ -1017,8 +1289,8 @@
       if (assetTime > 0 && installedTime > 0 && assetTime > installedTime + 120000) {
         dom.selfUpdateBanner.style.display = 'flex';
         if (dom.selfUpdateMsg) {
-          dom.selfUpdateMsg.innerHTML = 'Đã có bản CHUM STORE mới (<b style="color:var(--time-red-strong)">🕒 '
-            + selfUpdateApp.dateFormatted + '</b> • ' + selfUpdateApp.sizeFormatted + ') trên kho!';
+          dom.selfUpdateMsg.innerHTML = 'Đã có bản CHUM STORE mới (' + dateHtml(selfUpdateApp.timeStr, selfUpdateApp.dateStr)
+            + ' • ' + selfUpdateApp.sizeFormatted + ') trên kho!';
         }
       } else {
         dom.selfUpdateBanner.style.display = 'none';
@@ -1145,6 +1417,10 @@
       closeLanModal();
       return true;
     }
+    if (currentTab === 'downloaded') {
+      switchTab('store');
+      return true;
+    }
     return false;
   };
 
@@ -1204,14 +1480,29 @@
     if (dom.selfUpdateBanner && dom.selfUpdateBanner.style.display !== 'none' && dom.btnSelfUpdate) {
       focusables.push(dom.btnSelfUpdate);
     }
-    if (dom.cardsGrid && dom.cardsGrid.style.display !== 'none') {
-      var cards = dom.cardsGrid.children;
-      for (var c = 0; c < cards.length; c++) {
-        focusables.push(cards[c]);
-      }
+
+    var onDl = (currentTab === 'downloaded');
+    if (tabEls && tabEls.nav && tabEls.nav.style.display !== 'none') {
+      if (tabEls.store) focusables.push(tabEls.store);
+      if (tabEls.downloaded) focusables.push(tabEls.downloaded);
+      if (onDl && tabEls.clearAll && tabEls.clearAll.style.display !== 'none') focusables.push(tabEls.clearAll);
     }
-    if (dom.errorState && dom.errorState.style.display !== 'none' && dom.btnRetry) {
-      focusables.push(dom.btnRetry);
+
+    if (onDl) {
+      if (tabEls && tabEls.list) {
+        var btns = tabEls.list.querySelectorAll('.dl-act');
+        for (var b = 0; b < btns.length; b++) focusables.push(btns[b]);
+      }
+    } else {
+      if (dom.cardsGrid && dom.cardsGrid.style.display !== 'none') {
+        var cards = dom.cardsGrid.children;
+        for (var c = 0; c < cards.length; c++) {
+          focusables.push(cards[c]);
+        }
+      }
+      if (dom.errorState && dom.errorState.style.display !== 'none' && dom.btnRetry) {
+        focusables.push(dom.btnRetry);
+      }
     }
 
     if (currentFocusIndex >= focusables.length) {
@@ -1219,17 +1510,17 @@
     }
 
     if (LAYOUT === 'tv' && currentFocusIndex < 0 && focusables.length > 0) {
-      var firstCardIdx = -1;
+      var wantGroup = onDl ? 'dlitems' : 'cards';
+      var firstIdx = -1;
       for (var i = 0; i < focusables.length; i++) {
-        if (focusables[i].getAttribute('data-nav-group') === 'cards') {
-          firstCardIdx = i;
+        if (focusables[i].getAttribute('data-nav-group') === wantGroup) {
+          firstIdx = i;
           break;
         }
       }
-      setFocus(firstCardIdx >= 0 ? firstCardIdx : 0);
+      setFocus(firstIdx >= 0 ? firstIdx : 0);
     }
   }
-
   function setFocus(index) {
     if (index < 0 || index >= focusables.length) return;
     if (currentFocusIndex >= 0 && currentFocusIndex < focusables.length) {
@@ -1337,6 +1628,9 @@
     var cols = getGridColumns();
     var topbarIndices = findGroupIndices('topbar');
     var cardIndices = findGroupIndices('cards');
+    var tabIndices = findGroupIndices('tabs');
+    var dlIndices = findGroupIndices('dlitems');
+    var belowTabs = (currentTab === 'downloaded') ? dlIndices : cardIndices;
 
     if (currentGroup === 'topbar') {
       var topPos = topbarIndices.indexOf(cur);
@@ -1348,7 +1642,23 @@
         if (topPos > 0) setFocus(topbarIndices[topPos - 1]);
       } else if (key === 'ArrowDown') {
         e.preventDefault();
-        if (cardIndices.length > 0) setFocus(cardIndices[0]);
+        if (tabIndices.length > 0) setFocus(tabIndices[0]);
+        else if (belowTabs.length > 0) setFocus(belowTabs[0]);
+      }
+    } else if (currentGroup === 'tabs') {
+      var tabPos = tabIndices.indexOf(cur);
+      if (key === 'ArrowRight') {
+        e.preventDefault();
+        if (tabPos < tabIndices.length - 1) setFocus(tabIndices[tabPos + 1]);
+      } else if (key === 'ArrowLeft') {
+        e.preventDefault();
+        if (tabPos > 0) setFocus(tabIndices[tabPos - 1]);
+      } else if (key === 'ArrowDown') {
+        e.preventDefault();
+        if (belowTabs.length > 0) setFocus(belowTabs[0]);
+      } else if (key === 'ArrowUp') {
+        e.preventDefault();
+        if (topbarIndices.length > 0) setFocus(topbarIndices[0]);
       }
     } else if (currentGroup === 'cards') {
       var cardPos = cardIndices.indexOf(cur);
@@ -1371,13 +1681,35 @@
         var nextUp = cardPos - cols;
         if (nextUp >= 0) {
           setFocus(cardIndices[nextUp]);
+        } else if (tabIndices.length > 0) {
+          setFocus(tabIndices[0]);
+        } else if (topbarIndices.length > 0) {
+          setFocus(topbarIndices[0]);
+        }
+      }
+    } else if (currentGroup === 'dlitems') {
+      var dlPos = dlIndices.indexOf(cur);
+      if (key === 'ArrowRight') {
+        e.preventDefault();
+        if (dlPos < dlIndices.length - 1) setFocus(dlIndices[dlPos + 1]);
+      } else if (key === 'ArrowLeft') {
+        e.preventDefault();
+        if (dlPos > 0) setFocus(dlIndices[dlPos - 1]);
+      } else if (key === 'ArrowDown') {
+        e.preventDefault();
+        if (dlPos + 2 < dlIndices.length) setFocus(dlIndices[dlPos + 2]);
+      } else if (key === 'ArrowUp') {
+        e.preventDefault();
+        if (dlPos - 2 >= 0) {
+          setFocus(dlIndices[dlPos - 2]);
+        } else if (tabIndices.length > 0) {
+          setFocus(tabIndices[Math.min(1, tabIndices.length - 1)]);
         } else if (topbarIndices.length > 0) {
           setFocus(topbarIndices[0]);
         }
       }
     }
   }
-
   /* ===== SOFT UI THEME TOGGLE (DEFAULT: SOFT LIGHT) ===== */
   var THEME_KEY = 'chum_theme_v9';
 
@@ -1475,6 +1807,7 @@
 
     document.addEventListener('keydown', handleKeyDown);
 
+    initTabs();
     fetchApps(false);
   }
 

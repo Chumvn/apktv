@@ -9,11 +9,11 @@
   <meta name="theme-color" content="#e6ecf5">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <link rel="icon" type="image/svg+xml" href="./logo.svg?v=16">
-  <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png?v=16">
-  <link rel="apple-touch-icon" href="./icon-192.png?v=16">
+  <link rel="icon" type="image/svg+xml" href="./logo.svg?v=18">
+  <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png?v=18">
+  <link rel="apple-touch-icon" href="./icon-192.png?v=18">
   <title>CHUM STORE</title>
-  <link rel="stylesheet" href="./style.css?v=9.2">
+  <link rel="stylesheet" href="./style.css?v=9.4">
   <link rel="manifest" href="./manifest.webmanifest">
 </head>
 
@@ -22,7 +22,7 @@
   <header class="topbar" role="banner">
     <div class="topbar__brand-row">
       <div class="brand" aria-label="CHUM STORE">
-        <img class="brand__icon" src="./icon-192.png?v=16" alt="CHUM STORE" width="48" height="48">
+        <img class="brand__icon" src="./icon-192.png?v=18" alt="CHUM STORE" width="48" height="48">
         <span class="brand__name"><span class="brand__chum">CHUM</span> <span class="brand__store">STORE</span></span>
       </div>
     </div>
@@ -57,6 +57,13 @@
     </button>
   </div>
 
+  <!-- ================= TABS (CHỈ TRONG APP) ================= -->
+  <nav id="tabs" class="tabs" role="tablist" aria-label="Chuyển tab" style="display:none">
+    <button id="tab-store" class="tab-btn tab-btn--active focusable" role="tab" data-nav-group="tabs">🛒 Kho ứng dụng</button>
+    <button id="tab-downloaded" class="tab-btn focusable" role="tab" data-nav-group="tabs">📥 Đã tải <span id="tab-dl-count" class="tab-count" style="display:none">0</span></button>
+    <button id="btn-dl-clear-all" class="tab-btn tab-btn--danger focusable" data-nav-group="tabs" style="display:none">🗑 Xóa hết</button>
+  </nav>
+
   <!-- ================= MAIN CONTENT GRID ================= -->
   <main id="main-content" class="main-content" role="main">
     <!-- Skeleton loading states -->
@@ -69,6 +76,16 @@
 
     <!-- Active Apps Cards Grid (Soft UI 60fps) -->
     <div id="cards-grid" class="cards-grid" role="list" aria-label="Danh sách ứng dụng" style="display:none"></div>
+
+    <!-- Tab "Đã tải": file APK đã tải, cài khi cần hoặc xóa; quá 24 giờ chưa cài sẽ tự xóa -->
+    <div id="downloaded-view" class="downloaded-view" style="display:none">
+      <div class="dl-hint">📥 File APK đã tải. Không cài trong <b>24 giờ</b> sẽ tự động xóa.</div>
+      <div id="dl-list" class="dl-list" role="list"></div>
+      <div id="dl-empty" class="empty-state" style="display:none">
+        <div class="empty-state__icon">📭</div>
+        <p class="empty-state__text">Chưa có file APK nào đã tải.</p>
+      </div>
+    </div>
 
     <div id="empty-state" class="empty-state" style="display:none">
       <div class="empty-state__icon">🔍</div>
@@ -123,7 +140,6 @@
             <span class="dl-banner__time" id="dl-banner-time" style="display:none"></span>
           </div>
         </div>
-        <button id="btn-dl-install" class="dl-banner__install focusable" style="display:none" title="Mở bảng cài đặt">⚡ Cài đặt</button>
         <button id="btn-dl-cancel" class="dl-banner__cancel focusable" title="Hủy tải">✕ Hủy</button>
       </div>
       <div class="dl-banner__track">
@@ -136,11 +152,11 @@
   <div id="toast" class="toast" role="alert" aria-live="assertive" style="display:none"></div>
 
   <script src="./qrcode.min.js"></script>
-  <script src="./app.js?v=9.2"></script>
+  <script src="./app.js?v=9.4"></script>
   <script>
     if (!window.ChumNative && 'serviceWorker' in navigator && /^https?:/.test(location.protocol)) {
       window.addEventListener('load', function () {
-        navigator.serviceWorker.register('./sw.js?v=9.2').catch(function () {});
+        navigator.serviceWorker.register('./sw.js?v=9.4').catch(function () {});
       });
     }
   </script>

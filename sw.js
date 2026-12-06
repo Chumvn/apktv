@@ -1,5 +1,5 @@
 /* Service Worker — CHUM STORE Soft UI */
-const CACHE_NAME = 'chum-store-v9.2';
+const CACHE_NAME = 'chum-store-v9.4';
 const ASSETS = [
   './',
   './index.html',
