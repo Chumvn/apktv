@@ -9,11 +9,11 @@
   <meta name="theme-color" content="#e6ecf5">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <link rel="icon" type="image/svg+xml" href="./logo.svg?v=20">
-  <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png?v=20">
-  <link rel="apple-touch-icon" href="./icon-192.png?v=20">
+  <link rel="icon" type="image/svg+xml" href="./logo.svg?v=21">
+  <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png?v=21">
+  <link rel="apple-touch-icon" href="./icon-192.png?v=21">
   <title>CHUM STORE</title>
-  <link rel="stylesheet" href="./style.css?v=9.6">
+  <link rel="stylesheet" href="./style.css?v=9.7">
   <link rel="manifest" href="./manifest.webmanifest">
 </head>
 
@@ -22,7 +22,7 @@
   <header class="topbar" role="banner">
     <div class="topbar__brand-row">
       <div class="brand" aria-label="CHUM STORE">
-        <img class="brand__icon" src="./icon-192.png?v=20" alt="CHUM STORE" width="48" height="48">
+        <img class="brand__icon" src="./icon-192.png?v=21" alt="CHUM STORE" width="48" height="48">
         <span class="brand__name"><span class="brand__chum">CHUM</span> <span class="brand__store">STORE</span></span>
       </div>
     </div>
@@ -152,11 +152,11 @@
   <div id="toast" class="toast" role="alert" aria-live="assertive" style="display:none"></div>
 
   <script src="./qrcode.min.js"></script>
-  <script src="./app.js?v=9.6"></script>
+  <script src="./app.js?v=9.7"></script>
   <script>
     if (!window.ChumNative && 'serviceWorker' in navigator && /^https?:/.test(location.protocol)) {
       window.addEventListener('load', function () {
-        navigator.serviceWorker.register('./sw.js?v=9.6').catch(function () {});
+        navigator.serviceWorker.register('./sw.js?v=9.7').catch(function () {});
       });
     }
   </script>
